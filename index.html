@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SharePack — Client-only file share package generator (MVP)</title>
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#56b6f7; --glass: rgba(255,255,255,0.03);
+    --glass-2: rgba(255,255,255,0.02);
+    --success: #6ee7b7;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background: linear-gradient(180deg,#071028 0%, #081129 50%); color:#e6eef6;
+    min-height:100vh; padding:24px; -webkit-font-smoothing:antialiased;
+  }
+  .container{max-width:1100px;margin:0 auto}
+  header{display:flex;gap:16px;align-items:center;margin-bottom:24px}
+  .logo{
+    width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#8fcfff); display:flex;align-items:center;justify-content:center;font-weight:700;color:#042033;font-size:18px;box-shadow: 0 6px 18px rgba(4,32,51,0.4)
+  }
+  h1{margin:0;font-size:20px}
+  p.lead{margin:4px 0 0;color:var(--muted);font-size:13px}
+
+  .card{background:linear-gradient(180deg,var(--card), rgba(11,18,32,0.9)); border-radius:12px;padding:18px;margin-bottom:18px;box-shadow:0 10px 30px rgba(2,6,23,0.6)}
+  .row{display:flex;gap:12px;flex-wrap:wrap}
+  .col{flex:1 1 280px;min-width:220px}
+
+  label{display:block;font-size:12px;margin-bottom:8px;color:var(--muted)}
+  .file-input{
+    border:1px dashed var(--glass); padding:18px;border-radius:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--glass-2)
+  }
+  button{background:var(--accent);border:none;padding:10px 14px;border-radius:8px;color:#042033;font-weight:600;cursor:pointer}
+  .btn-ghost{background:transparent;border:1px solid rgba(255,255,255,0.05);color:var(--muted)}
+  .small{padding:8px 10px;font-size:13px;border-radius:8px}
+
+  .file-list{margin-top:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+  .file-card{background:rgba(255,255,255,0.02);padding:12px;border-radius:10px;display:flex;gap:10px;align-items:flex-start}
+  .thumb{width:64px;height:64px;border-radius:8px;background:linear-gradient(180deg,#061029,#06203b);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:12px;overflow:hidden}
+  .meta{flex:1}
+  .meta b{display:block;margin-bottom:6px}
+  .muted{color:var(--muted);font-size:13px}
+  .controls{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+
+  footer{margin-top:18px;color:var(--muted);font-size:13px}
+
+  /* Generated actions */
+  .generated-actions{display:flex;gap:12px;flex-wrap:wrap}
+  .notice{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;color:var(--muted);font-size:13px}
+
+  /* Responsive tweaks */
+  @media (max-width:640px){header{flex-direction:column;align-items:flex-start}.row{flex-direction:column}}
+</style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo">SP</div>
+      <div>
+        <h1>SharePack — client-only file package generator</h1>
+        <p class="lead">Upload files, set lifetime, and produce a single self-contained HTML package that others can open and download. No server required.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <div class="col">
+          <label>Choose files (images, video, audio, pdf, txt, etc.)</label>
+          <div class="file-input" id="dropZone">
+            <input id="fileInput" type="file" multiple style="flex:1" />
+            <div style="min-width:220px">
+              <label style="font-size:12px;color:var(--muted);margin-bottom:6px">Lifetime for generated package</label>
+              <div style="display:flex;gap:8px">
+                <input id="lifetimeValue" type="number" min="1" value="1" style="width:68px;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit" />
+                <select id="lifetimeUnit" style="padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit">
+                  <option value="hours">Hours</option>
+                  <option value="days" selected>Days</option>
+                  <option value="minutes">Minutes</option>
+                </select>
+              </div>
+              <div class="muted" style="margin-top:8px">Set how long the generated package will be <b>active</b> after creation. After expiry, the viewer shows "expired".</div>
+            </div>
+          </div>
+
+          <div class="file-list" id="fileList"></div>
+        </div>
+
+        <div class="col">
+          <label>Options & generate</label>
+          <div class="card" style="padding:14px">
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <div class="notice">Generated package preserves file quality. But embedded packages grow in size — use for small-to-medium sets or test before sharing widely.</div>
+
+              <div style="display:flex;gap:8px;margin-top:6px">
+                <button id="generateBtn" class="small">Generate package (Download)</button>
+                <button id="generateSmallUrlBtn" class="small btn-ghost">Generate small shareable HTML data-URL (if small)</button>
+                <button id="clearBtn" class="small">Clear</button>
+              </div>
+
+              <div style="margin-top:10px">
+                <label class="muted">Preview / advanced</label>
+                <div class="muted" style="font-size:13px">You can open the generated .html on any device or upload it to static hosting (GitHub Pages). The viewer enforces expiry locally.</div>
+              </div>
+              <div id="outputArea" style="margin-top:8px;display:flex;flex-direction:column;gap:8px"></div>
+            </div>
+          </div>
+
+          <div style="margin-top:12px" class="card">
+            <h3 style="margin:0 0 10px 0">Tips & recommended workflow</h3>
+            <ul style="color:var(--muted);margin:0;padding-left:16px">
+              <li>For small quick shares: generate the package and send the HTML file directly.</li>
+              <li>For a stable web link: upload the generated HTML to static hosting (GitHub Pages, Netlify, Vercel, or an S3/R2 bucket).</li>
+              <li>If files are large or many, use a proper storage backend (I can give code for that next).</li>
+            </ul>
+          </div>
+
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      <div class="muted">Built as an MVP. If you want serverless hosting steps (Firebase / Supabase / Cloudflare / IPFS) or a hosted demo, tell me which and I will generate code and deploy instructions.</div>
+    </footer>
+  </div>
+
+<script>
+/* ---------- Utility helpers ---------- */
+const humanFileSize = (bytes) => {
+  if (bytes === 0) return '0 B';
+  const k = 1024, sizes = ['B','KB','MB','GB','TB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+};
+
+const el = (id) => document.getElementById(id);
+
+/* ---------- UI and state ---------- */
+let filesState = []; // {file:File, dataUrl: string}
+
+const fileInput = el('fileInput');
+const dropZone = el('dropZone');
+const fileList = el('fileList');
+const lifetimeValue = el('lifetimeValue');
+const lifetimeUnit = el('lifetimeUnit');
+const generateBtn = el('generateBtn');
+const generateSmallUrlBtn = el('generateSmallUrlBtn');
+const clearBtn = el('clearBtn');
+const outputArea = el('outputArea');
+
+fileInput.addEventListener('change', async (e) => {
+  const list = Array.from(e.target.files || []);
+  await addFiles(list);
+});
+
+dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.style.borderColor = 'rgba(255,255,255,0.12)'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.borderColor = ''; });
+dropZone.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dropZone.style.borderColor = '';
+  const list = Array.from(e.dataTransfer.files || []);
+  await addFiles(list);
+});
+
+async function addFiles(list){
+  for(const f of list){
+    // limit check: very large files cause issues - warn
+    if (f.size > 200 * 1024 * 1024) { // 200 MB hard warning
+      if(!confirm(`File "${f.name}" is large (${humanFileSize(f.size)}). Embedding large files may fail in some browsers. Continue?`)) continue;
+    }
+    const dataUrl = await readFileAsDataURL(f);
+    filesState.push({file:f, dataUrl});
+  }
+  renderFileList();
+}
+
+function readFileAsDataURL(file){ return new Promise((res, rej) => {
+  const fr = new FileReader();
+  fr.onload = () => res(fr.result);
+  fr.onerror = rej;
+  fr.readAsDataURL(file);
+}); }
+
+function renderFileList(){
+  fileList.innerHTML = '';
+  for(let i=0;i<filesState.length;i++){
+    const item = filesState[i];
+    const f = item.file;
+    const card = document.createElement('div'); card.className = 'file-card';
+    const thumb = document.createElement('div'); thumb.className = 'thumb';
+
+    // preview for images
+    if (f.type.startsWith('image/')) {
+      const img = document.createElement('img'); img.src = item.dataUrl; img.style.width='100%'; img.style.height='100%'; img.style.objectFit='cover';
+      thumb.appendChild(img);
+    } else {
+      // icon text
+      const t = document.createElement('div'); t.style.textAlign='center'; t.style.padding='6px'; t.innerHTML = `<div style="font-weight:700">${f.type.split('/')[0]||'file'}</div><div style="font-size:11px;color:var(--muted)">${(f.type||'unknown')}</div>`;
+      thumb.appendChild(t);
+    }
+
+    const meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = `<b>${escapeHtml(f.name)}</b><div class="muted">${f.type || 'unknown'} • ${humanFileSize(f.size)}</div>`;
+
+    const controls = document.createElement('div'); controls.className = 'controls';
+    const removeBtn = document.createElement('button'); removeBtn.className = 'btn-ghost small'; removeBtn.textContent = 'Remove';
+    removeBtn.onclick = () => { filesState.splice(i,1); renderFileList(); };
+    controls.appendChild(removeBtn);
+
+    meta.appendChild(controls);
+
+    card.appendChild(thumb); card.appendChild(meta);
+    fileList.appendChild(card);
+  }
+
+  if(filesState.length===0){
+    fileList.innerHTML = `<div class="muted" style="padding:12px">No files selected. Use the file input or drag & drop files here.</div>`;
+  }
+}
+renderFileList();
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+}
+
+/* ---------- Package generation ---------- */
+
+function getLifetimeMs(){
+  const v = parseFloat(lifetimeValue.value) || 1;
+  const unit = lifetimeUnit.value;
+  if (unit === 'minutes') return v * 60 * 1000;
+  if (unit === 'hours') return v * 60 * 60 * 1000;
+  return v * 24 * 60 * 60 * 1000; // days
+}
+
+generateBtn.addEventListener('click', async () => {
+  if(filesState.length === 0){ alert('Please add at least one file.'); return; }
+  generateBtn.disabled = true; generateBtn.textContent = 'Generating…';
+  try {
+    const blob = await buildPackageHtml();
+    const url = URL.createObjectURL(blob);
+    outputArea.innerHTML = '';
+    const a = document.createElement('a'); a.href = url; a.download = `sharepack-${Date.now()}.html`; a.textContent = 'Download generated package';
+    a.className = 'small';
+    const wrap = document.createElement('div'); wrap.style.display='flex'; wrap.style.gap='8px'; wrap.style.alignItems='center'; wrap.appendChild(a);
+    const sizeInfo = document.createElement('span'); sizeInfo.className='muted'; sizeInfo.textContent = ` (${humanFileSize(blob.size)})`;
+    wrap.appendChild(sizeInfo);
+    outputArea.appendChild(wrap);
+
+    // show quick preview open button
+    const openBtn = document.createElement('button'); openBtn.className='small btn-ghost'; openBtn.textContent='Open in new tab';
+    openBtn.onclick = () => { window.open(url,'_blank'); };
+    outputArea.appendChild(openBtn);
+
+    // copy data-url if small
+    const copyBtn = document.createElement('button'); copyBtn.className='small'; copyBtn.textContent='Copy HTML text';
+    copyBtn.onclick = async () => {
+      try {
+        const text = await blob.text();
+        await navigator.clipboard.writeText(text);
+        alert('HTML copied to clipboard.');
+      } catch(e){ alert('Copy failed: ' + e); }
+    };
+    outputArea.appendChild(copyBtn);
+
+  } catch (err){
+    alert('Failed to generate package: ' + err);
+    console.error(err);
+  } finally {
+    generateBtn.disabled = false; generateBtn.textContent = 'Generate package (Download)';
+  }
+});
+
+generateSmallUrlBtn.addEventListener('click', async () => {
+  if(filesState.length === 0){ alert('Please add files first.'); return; }
+  generateSmallUrlBtn.disabled = true; generateSmallUrlBtn.textContent = 'Generating…';
+  try {
+    const blob = await buildPackageHtml();
+    // create data URL if size small
+    if (blob.size > 1.5 * 1024 * 1024) { // 1.5 MB threshold
+      alert('Generated package is larger than 1.5 MB. Browsers may not allow copying large data-URLs. Use the Download option instead.');
+    } else {
+      const arr = await blob.arrayBuffer();
+      const b64 = arrayBufferToBase64(arr);
+      const dataUrl = 'data:text/html;base64,' + b64;
+      await navigator.clipboard.writeText(dataUrl);
+      alert('Data-URL copied to clipboard. You can paste it into a browser address bar (if small).');
+    }
+  } catch(e){
+    alert('Failed: ' + e);
+  } finally {
+    generateSmallUrlBtn.disabled = false; generateSmallUrlBtn.textContent = 'Generate small shareable HTML data-URL (if small)';
+  }
+});
+
+clearBtn.addEventListener('click', () => {
+  if(confirm('Clear selected files?')) { filesState = []; renderFileList(); outputArea.innerHTML=''; }
+});
+
+/* ---------- Build generated viewer HTML ---------- */
+
+async function buildPackageHtml(){
+  // construct payload JSON
+  const payload = {
+    createdAt: Date.now(),
+    expiresAt: Date.now() + getLifetimeMs(),
+    files: filesState.map(f => ({
+      name: f.file.name,
+      type: f.file.type,
+      size: f.file.size,
+      dataUrl: f.dataUrl // contains "data:...;base64,...."
+    }))
+  };
+
+  const jsonText = JSON.stringify(payload);
+  // encode JSON to base64 safely (UTF-8)
+  const b64 = utf8ToBase64(jsonText);
+
+  const viewerHtml = generateViewerTemplate(b64);
+  const blob = new Blob([viewerHtml], {type:'text/html;charset=utf-8'});
+  return blob;
+}
+
+function generateViewerTemplate(base64Payload){
+  // a compact viewer that decodes the payload and presents files (preview + download) and checks expiry.
+  // We inline minimal CSS/JS for portability.
+  return `
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Shared files — Viewer</title>
+<style>
+  body{font-family:Inter,system-ui,Arial;margin:0;background:#061129;color:#e6eef6;padding:18px}
+  .wrap{max-width:980px;margin:0 auto}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .logo{width:44px;height:44px;border-radius:10px;background:linear-gradient(135deg,#56b6f7,#8fcfff);display:flex;align-items:center;justify-content:center;color:#042033;font-weight:700}
+  h1{margin:0;font-size:18px}
+  .muted{color:#9aa4b2;font-size:13px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:14px}
+  .card{background:rgba(255,255,255,0.02);padding:12px;border-radius:10px}
+  .preview{width:100%;height:160px;background:#01101a;border-radius:8px;display:flex;align-items:center;justify-content:center;margin-bottom:8px;overflow:hidden}
+  img,video,audio,iframe{max-width:100%;max-height:100%;object-fit:contain}
+  .meta{font-size:13px;color:#cfe9ff}
+  .muted2{color:#9aa4b2;font-size:13px}
+  .btn{background:#56b6f7;border:none;color:#042033;padding:8px 10px;border-radius:8px;font-weight:600;cursor:pointer;margin-right:6px}
+  .expired{background:rgba(255,0,0,0.06);color:#ffb3b3;padding:10px;border-radius:8px}
+  .info{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;color:#9aa4b2}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header><div class="logo">SP</div><div><h1>Shared files</h1><div class="muted" id="mutedInfo">Loading package…</div></div></header>
+    <div id="mainArea"></div>
+  </div>
+
+<script>
+(function(){
+  function b64DecodeUnicode(str) {
+    // decode base64 to UTF-8 string
+    try {
+      return decodeURIComponent(atob(str).split('').map(function(c) {
+        return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
+      }).join(''));
+    } catch(e){ return atob(str); }
+  }
+  const payloadB64 = "${base64Payload}";
+  let payloadJson;
+  try {
+    payloadJson = JSON.parse(b64DecodeUnicode(payloadB64));
+  } catch(e){
+    document.getElementById('mainArea').innerHTML = '<div class="expired">Invalid or corrupted package.</div>';
+    console.error(e); return;
+  }
+
+  const now = Date.now();
+  const main = document.getElementById('mainArea');
+  const info = document.getElementById('mutedInfo');
+
+  if (now > payloadJson.expiresAt) {
+    info.textContent = 'This package has expired.';
+    main.innerHTML = '<div class="expired">This package expired on ' + new Date(payloadJson.expiresAt).toLocaleString() + '.</div>';
+    return;
+  } else {
+    info.textContent = 'Package expires on ' + new Date(payloadJson.expiresAt).toLocaleString();
+  }
+
+  // build file cards
+  const grid = document.createElement('div'); grid.className='grid';
+  payloadJson.files.forEach((f, idx) => {
+    const card = document.createElement('div'); card.className='card';
+    const preview = document.createElement('div'); preview.className='preview';
+    const meta = document.createElement('div'); meta.className='meta';
+    const btnRow = document.createElement('div'); btnRow.style.marginTop='8px';
+
+    // create blob URL
+    const parts = f.dataUrl.split(',');
+    const header = parts[0]; const b64 = parts[1];
+    // convert base64 to ArrayBuffer
+    const byteString = atob(b64);
+    const ab = new Uint8Array(byteString.length);
+    for(let i=0;i<byteString.length;i++) ab[i] = byteString.charCodeAt(i);
+    const mime = f.type || (header.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+    const blob = new Blob([ab], {type:mime});
+    const blobUrl = URL.createObjectURL(blob);
+
+    // choose preview element based on mime
+    if (mime.startsWith('image/')) {
+      const img = document.createElement('img'); img.src = blobUrl; preview.appendChild(img);
+    } else if (mime.startsWith('video/')) {
+      const v = document.createElement('video'); v.controls=true; v.src = blobUrl; preview.appendChild(v);
+    } else if (mime.startsWith('audio/')) {
+      const a = document.createElement('audio'); a.controls=true; a.src = blobUrl; preview.appendChild(a);
+    } else if (mime === 'application/pdf') {
+      const iframe = document.createElement('iframe'); iframe.src = blobUrl; preview.appendChild(iframe);
+    } else {
+      const icon = document.createElement('div'); icon.className='muted2'; icon.textContent = f.name; preview.appendChild(icon);
+    }
+
+    meta.innerHTML = '<div style="font-weight:700">'+escapeHtml(f.name)+'</div><div class="muted2">'+mime+' • '+(f.size?humanFileSize(f.size):'')+'</div>';
+
+    const dl = document.createElement('a'); dl.href = blobUrl; dl.download = f.name; dl.className='btn'; dl.textContent='Download';
+    const openBtn = document.createElement('button'); openBtn.className='btn btn-ghost'; openBtn.textContent='Open'; openBtn.onclick = () => window.open(blobUrl,'_blank');
+
+    btnRow.appendChild(dl); btnRow.appendChild(openBtn);
+
+    card.appendChild(preview); card.appendChild(meta); card.appendChild(btnRow);
+    grid.appendChild(card);
+  });
+
+  main.appendChild(grid);
+
+  // helpers
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
+  function humanFile
