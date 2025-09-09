@@ -3,12 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>SharePack — Client-only file share package generator (MVP)</title>
+<title>local file sharing (lfs) — Client-only file share package</title>
 <style>
   :root{
     --bg:#0f1724; --card:#0b1220; --muted:#9aa4b2; --accent:#56b6f7; --glass: rgba(255,255,255,0.03);
     --glass-2: rgba(255,255,255,0.02);
-    --success: #6ee7b7;
     font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
   }
   *{box-sizing:border-box}
@@ -19,7 +18,8 @@
   .container{max-width:1100px;margin:0 auto}
   header{display:flex;gap:16px;align-items:center;margin-bottom:24px}
   .logo{
-    width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#8fcfff); display:flex;align-items:center;justify-content:center;font-weight:700;color:#042033;font-size:18px;box-shadow: 0 6px 18px rgba(4,32,51,0.4)
+    width:56px;height:56px;border-radius:12px;background:linear-gradient(135deg,var(--accent),#8fcfff);
+    display:flex;align-items:center;justify-content:center;font-weight:700;color:#042033;font-size:15px;box-shadow: 0 6px 18px rgba(4,32,51,0.4)
   }
   h1{margin:0;font-size:20px}
   p.lead{margin:4px 0 0;color:var(--muted);font-size:13px}
@@ -46,21 +46,19 @@
 
   footer{margin-top:18px;color:var(--muted);font-size:13px}
 
-  /* Generated actions */
   .generated-actions{display:flex;gap:12px;flex-wrap:wrap}
   .notice{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;color:var(--muted);font-size:13px}
 
-  /* Responsive tweaks */
   @media (max-width:640px){header{flex-direction:column;align-items:flex-start}.row{flex-direction:column}}
 </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <div class="logo">SP</div>
+      <div class="logo">lfs</div>
       <div>
-        <h1>SharePack — client-only file package generator</h1>
-        <p class="lead">Upload files, set lifetime, and produce a single self-contained HTML package that others can open and download. No server required.</p>
+        <h1>local file sharing <span style="opacity:0.75;font-size:13px">(lfs)</span></h1>
+        <p class="lead">Client-only share package generator — upload files and produce a single self-contained HTML package. No server needed.</p>
       </div>
     </header>
 
@@ -80,7 +78,7 @@
                   <option value="minutes">Minutes</option>
                 </select>
               </div>
-              <div class="muted" style="margin-top:8px">Set how long the generated package will be <b>active</b> after creation. After expiry, the viewer shows "expired".</div>
+              <div class="muted" style="margin-top:8px">Set how long the generated package will be <b>active</b> after creation. After expiry the viewer shows "expired".</div>
             </div>
           </div>
 
@@ -91,7 +89,7 @@
           <label>Options & generate</label>
           <div class="card" style="padding:14px">
             <div style="display:flex;flex-direction:column;gap:8px">
-              <div class="notice">Generated package preserves file quality. But embedded packages grow in size — use for small-to-medium sets or test before sharing widely.</div>
+              <div class="notice">Generated package preserves file quality. Embedded packages grow in size — for large sets consider a hosted solution later.</div>
 
               <div style="display:flex;gap:8px;margin-top:6px">
                 <button id="generateBtn" class="small">Generate package (Download)</button>
@@ -110,9 +108,9 @@
           <div style="margin-top:12px" class="card">
             <h3 style="margin:0 0 10px 0">Tips & recommended workflow</h3>
             <ul style="color:var(--muted);margin:0;padding-left:16px">
-              <li>For small quick shares: generate the package and send the HTML file directly.</li>
+              <li>For quick shares: generate the package and send the HTML file directly.</li>
               <li>For a stable web link: upload the generated HTML to static hosting (GitHub Pages, Netlify, Vercel, or an S3/R2 bucket).</li>
-              <li>If files are large or many, use a proper storage backend (I can give code for that next).</li>
+              <li>If you want password protection or encryption, I can add that next.</li>
             </ul>
           </div>
 
@@ -121,24 +119,25 @@
     </section>
 
     <footer>
-      <div class="muted">Built as an MVP. If you want serverless hosting steps (Firebase / Supabase / Cloudflare / IPFS) or a hosted demo, tell me which and I will generate code and deploy instructions.</div>
+      <div class="muted">Built as an MVP for local client-side file sharing. Want a hosted version? Tell me the provider and I'll give server-backed code.</div>
     </footer>
   </div>
 
 <script>
-/* ---------- Utility helpers ---------- */
+/* ---------- Helpers ---------- */
 const humanFileSize = (bytes) => {
   if (bytes === 0) return '0 B';
   const k = 1024, sizes = ['B','KB','MB','GB','TB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
-
 const el = (id) => document.getElementById(id);
 
-/* ---------- UI and state ---------- */
+/* ---------- State ---------- */
 let filesState = []; // {file:File, dataUrl: string}
+let createdObjectURLs = []; // track blob URLs created by this page so we can revoke them
 
+/* ---------- Elements ---------- */
 const fileInput = el('fileInput');
 const dropZone = el('dropZone');
 const fileList = el('fileList');
@@ -149,6 +148,7 @@ const generateSmallUrlBtn = el('generateSmallUrlBtn');
 const clearBtn = el('clearBtn');
 const outputArea = el('outputArea');
 
+/* ---------- File selection ---------- */
 fileInput.addEventListener('change', async (e) => {
   const list = Array.from(e.target.files || []);
   await addFiles(list);
@@ -165,9 +165,8 @@ dropZone.addEventListener('drop', async (e) => {
 
 async function addFiles(list){
   for(const f of list){
-    // limit check: very large files cause issues - warn
     if (f.size > 200 * 1024 * 1024) { // 200 MB hard warning
-      if(!confirm(`File "${f.name}" is large (${humanFileSize(f.size)}). Embedding large files may fail in some browsers. Continue?`)) continue;
+      if(!confirm(`File "${f.name}" is large (${humanFileSize(f.size)}). Embedding very large files may cause some browsers to fail. Continue?`)) continue;
     }
     const dataUrl = await readFileAsDataURL(f);
     filesState.push({file:f, dataUrl});
@@ -190,13 +189,11 @@ function renderFileList(){
     const card = document.createElement('div'); card.className = 'file-card';
     const thumb = document.createElement('div'); thumb.className = 'thumb';
 
-    // preview for images
     if (f.type.startsWith('image/')) {
       const img = document.createElement('img'); img.src = item.dataUrl; img.style.width='100%'; img.style.height='100%'; img.style.objectFit='cover';
       thumb.appendChild(img);
     } else {
-      // icon text
-      const t = document.createElement('div'); t.style.textAlign='center'; t.style.padding='6px'; t.innerHTML = `<div style="font-weight:700">${f.type.split('/')[0]||'file'}</div><div style="font-size:11px;color:var(--muted)">${(f.type||'unknown')}</div>`;
+      const t = document.createElement('div'); t.style.textAlign='center'; t.style.padding='6px'; t.innerHTML = `<div style="font-weight:700">${(f.type.split('/')[0]||'file')}</div><div style="font-size:11px;color:var(--muted)">${(f.type||'unknown')}</div>`;
       thumb.appendChild(t);
     }
 
@@ -224,8 +221,7 @@ function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
 }
 
-/* ---------- Package generation ---------- */
-
+/* ---------- Lifetime ---------- */
 function getLifetimeMs(){
   const v = parseFloat(lifetimeValue.value) || 1;
   const unit = lifetimeUnit.value;
@@ -234,26 +230,37 @@ function getLifetimeMs(){
   return v * 24 * 60 * 60 * 1000; // days
 }
 
+/* ---------- Generate ---------- */
 generateBtn.addEventListener('click', async () => {
   if(filesState.length === 0){ alert('Please add at least one file.'); return; }
   generateBtn.disabled = true; generateBtn.textContent = 'Generating…';
   try {
     const blob = await buildPackageHtml();
+    // create object URL
     const url = URL.createObjectURL(blob);
+    createdObjectURLs.push(url);
+
+    // programmatically download
+    const filename = `lfs-share-${Date.now()}.html`;
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+
+    // show visible download link + size + open preview
     outputArea.innerHTML = '';
-    const a = document.createElement('a'); a.href = url; a.download = `sharepack-${Date.now()}.html`; a.textContent = 'Download generated package';
-    a.className = 'small';
-    const wrap = document.createElement('div'); wrap.style.display='flex'; wrap.style.gap='8px'; wrap.style.alignItems='center'; wrap.appendChild(a);
-    const sizeInfo = document.createElement('span'); sizeInfo.className='muted'; sizeInfo.textContent = ` (${humanFileSize(blob.size)})`;
+    const wrap = document.createElement('div'); wrap.style.display='flex'; wrap.style.gap='8px'; wrap.style.alignItems='center';
+    const link = document.createElement('a'); link.href = url; link.download = filename; link.textContent = 'Download generated package (click if not auto-downloaded)'; link.className='small';
+    wrap.appendChild(link);
+    const sizeInfo = document.createElement('span'); sizeInfo.className='muted'; sizeInfo.style.marginLeft='6px'; sizeInfo.textContent = ` (${humanFileSize(blob.size)})`;
     wrap.appendChild(sizeInfo);
     outputArea.appendChild(wrap);
 
-    // show quick preview open button
     const openBtn = document.createElement('button'); openBtn.className='small btn-ghost'; openBtn.textContent='Open in new tab';
     openBtn.onclick = () => { window.open(url,'_blank'); };
     outputArea.appendChild(openBtn);
 
-    // copy data-url if small
     const copyBtn = document.createElement('button'); copyBtn.className='small'; copyBtn.textContent='Copy HTML text';
     copyBtn.onclick = async () => {
       try {
@@ -272,20 +279,24 @@ generateBtn.addEventListener('click', async () => {
   }
 });
 
+/* ---------- Generate small data-URL ---------- */
 generateSmallUrlBtn.addEventListener('click', async () => {
   if(filesState.length === 0){ alert('Please add files first.'); return; }
   generateSmallUrlBtn.disabled = true; generateSmallUrlBtn.textContent = 'Generating…';
   try {
     const blob = await buildPackageHtml();
-    // create data URL if size small
     if (blob.size > 1.5 * 1024 * 1024) { // 1.5 MB threshold
-      alert('Generated package is larger than 1.5 MB. Browsers may not allow copying large data-URLs. Use the Download option instead.');
+      alert('Generated package is larger than 1.5 MB. Copying large data-URLs to clipboard is unreliable. Use the Download option instead.');
     } else {
       const arr = await blob.arrayBuffer();
       const b64 = arrayBufferToBase64(arr);
       const dataUrl = 'data:text/html;base64,' + b64;
-      await navigator.clipboard.writeText(dataUrl);
-      alert('Data-URL copied to clipboard. You can paste it into a browser address bar (if small).');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(dataUrl);
+        alert('Data-URL copied to clipboard. You can paste it into a browser address bar (if small).');
+      } else {
+        prompt('Copy the data-URL below (Ctrl+C):', dataUrl);
+      }
     }
   } catch(e){
     alert('Failed: ' + e);
@@ -294,14 +305,26 @@ generateSmallUrlBtn.addEventListener('click', async () => {
   }
 });
 
+/* ---------- Clear ---------- */
 clearBtn.addEventListener('click', () => {
-  if(confirm('Clear selected files?')) { filesState = []; renderFileList(); outputArea.innerHTML=''; }
+  if(!confirm('Clear selected files and outputs?')) return;
+  // clear files
+  filesState = [];
+  renderFileList();
+  // clear file input control so same file can be selected later
+  try { fileInput.value = ''; } catch(e){ /* ignore */ }
+  // clear output area
+  outputArea.innerHTML = '';
+  // revoke any created object URLs
+  for(const u of createdObjectURLs){
+    try { URL.revokeObjectURL(u); } catch(e){/*ignore*/ }
+  }
+  createdObjectURLs = [];
+  alert('Cleared.');
 });
 
-/* ---------- Build generated viewer HTML ---------- */
-
+/* ---------- Build package HTML (same viewer template idea) ---------- */
 async function buildPackageHtml(){
-  // construct payload JSON
   const payload = {
     createdAt: Date.now(),
     expiresAt: Date.now() + getLifetimeMs(),
@@ -309,29 +332,24 @@ async function buildPackageHtml(){
       name: f.file.name,
       type: f.file.type,
       size: f.file.size,
-      dataUrl: f.dataUrl // contains "data:...;base64,...."
+      dataUrl: f.dataUrl
     }))
   };
-
   const jsonText = JSON.stringify(payload);
-  // encode JSON to base64 safely (UTF-8)
   const b64 = utf8ToBase64(jsonText);
-
   const viewerHtml = generateViewerTemplate(b64);
   const blob = new Blob([viewerHtml], {type:'text/html;charset=utf-8'});
   return blob;
 }
 
 function generateViewerTemplate(base64Payload){
-  // a compact viewer that decodes the payload and presents files (preview + download) and checks expiry.
-  // We inline minimal CSS/JS for portability.
   return `
 <!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Shared files — Viewer</title>
+<title>lfs — Shared files</title>
 <style>
   body{font-family:Inter,system-ui,Arial;margin:0;background:#061129;color:#e6eef6;padding:18px}
   .wrap{max-width:980px;margin:0 auto}
@@ -352,14 +370,13 @@ function generateViewerTemplate(base64Payload){
 </head>
 <body>
   <div class="wrap">
-    <header><div class="logo">SP</div><div><h1>Shared files</h1><div class="muted" id="mutedInfo">Loading package…</div></div></header>
+    <header><div class="logo">lfs</div><div><h1>Shared files</h1><div class="muted" id="mutedInfo">Loading package…</div></div></header>
     <div id="mainArea"></div>
   </div>
 
 <script>
 (function(){
   function b64DecodeUnicode(str) {
-    // decode base64 to UTF-8 string
     try {
       return decodeURIComponent(atob(str).split('').map(function(c) {
         return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)
@@ -387,7 +404,6 @@ function generateViewerTemplate(base64Payload){
     info.textContent = 'Package expires on ' + new Date(payloadJson.expiresAt).toLocaleString();
   }
 
-  // build file cards
   const grid = document.createElement('div'); grid.className='grid';
   payloadJson.files.forEach((f, idx) => {
     const card = document.createElement('div'); card.className='card';
@@ -395,10 +411,8 @@ function generateViewerTemplate(base64Payload){
     const meta = document.createElement('div'); meta.className='meta';
     const btnRow = document.createElement('div'); btnRow.style.marginTop='8px';
 
-    // create blob URL
     const parts = f.dataUrl.split(',');
     const header = parts[0]; const b64 = parts[1];
-    // convert base64 to ArrayBuffer
     const byteString = atob(b64);
     const ab = new Uint8Array(byteString.length);
     for(let i=0;i<byteString.length;i++) ab[i] = byteString.charCodeAt(i);
@@ -406,7 +420,6 @@ function generateViewerTemplate(base64Payload){
     const blob = new Blob([ab], {type:mime});
     const blobUrl = URL.createObjectURL(blob);
 
-    // choose preview element based on mime
     if (mime.startsWith('image/')) {
       const img = document.createElement('img'); img.src = blobUrl; preview.appendChild(img);
     } else if (mime.startsWith('video/')) {
@@ -422,16 +435,4 @@ function generateViewerTemplate(base64Payload){
     meta.innerHTML = '<div style="font-weight:700">'+escapeHtml(f.name)+'</div><div class="muted2">'+mime+' • '+(f.size?humanFileSize(f.size):'')+'</div>';
 
     const dl = document.createElement('a'); dl.href = blobUrl; dl.download = f.name; dl.className='btn'; dl.textContent='Download';
-    const openBtn = document.createElement('button'); openBtn.className='btn btn-ghost'; openBtn.textContent='Open'; openBtn.onclick = () => window.open(blobUrl,'_blank');
-
-    btnRow.appendChild(dl); btnRow.appendChild(openBtn);
-
-    card.appendChild(preview); card.appendChild(meta); card.appendChild(btnRow);
-    grid.appendChild(card);
-  });
-
-  main.appendChild(grid);
-
-  // helpers
-  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, (m)=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m])); }
-  function humanFile
+    const openBtn = document.createElement('button'); openBtn.className='btn 
